@@ -1,0 +1,78 @@
+namespaceOverride: monitoring
+
+prometheusOperator:
+  namespaceOverride: monitoring
+
+grafana:
+  assertNoLeakedSecrets: true
+  adminPassword: "CHANGE_ME_GRAFANA_ADMIN_PASSWORD"
+  nodeSelector:
+    role: monitoring
+
+  service:
+    type: NodePort
+    port: 80
+    targetPort: 3000
+    nodePort: 30000
+
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    hosts:
+      - grafana.kubequesttls7.duckdns.org
+
+  grafana.ini:
+    server:
+      root_url: https://grafana.kubequesttls7.duckdns.org
+
+    auth:
+      disable_login_form: false
+      disable_signout_menu: false
+
+    auth.generic_oauth:
+      enabled: true
+      name: Keycloak
+      allow_sign_up: true
+
+      client_id: grafana
+      client_secret: CHANGE_ME_GRAFANA_CLIENT_SECRET
+
+      scopes: openid profile email
+
+      auth_url: https://keycloak.kubequesttls7.duckdns.org/realms/kubernetes/protocol/openid-connect/auth
+      token_url: https://keycloak.kubequesttls7.duckdns.org/realms/kubernetes/protocol/openid-connect/token
+      api_url: https://keycloak.kubequesttls7.duckdns.org/realms/kubernetes/protocol/openid-connect/userinfo
+
+      tls_skip_verify_insecure: false
+      
+      role_attribute_path: "contains(groups[*], 'admin') && 'Admin' || contains(groups[*], 'developer') && 'Editor' || 'Viewer'"
+
+      allow_assign_grafana_admin: true
+
+  additionalDataSources:
+    - name: Tempo
+      type: tempo
+      uid: tempo
+      access: proxy
+      url: http://tempo.monitoring.svc.cluster.local:3100
+    - name: Loki
+      type: loki
+      uid: loki
+      access: proxy
+      url: http://loki.monitoring.svc.cluster.local:3100
+      jsonData:
+        derivedFields:
+          - matcherRegex: (?:trace_id|traceId)=([0-9a-fA-F]+)
+            name: TraceID
+            url: "$${__value.raw}"
+prometheus:
+  prometheusSpec:
+    externalLabels:
+      cluster: "cluster-TCLO"
+    nodeSelector:
+      role: monitoring
+
+alertmanager:
+  alertmanagerSpec:
+    nodeSelector:
+      role: monitoring

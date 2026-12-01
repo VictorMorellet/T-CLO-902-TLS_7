@@ -1,0 +1,64 @@
+
+keda:
+  enabled: true
+  minReplicaCount: 1
+  maxReplicaCount: 10
+  behavior:
+    scaleUp:
+      value: 2
+      periodSeconds: 15
+    scaleDown:
+      value: 1
+      periodSeconds: 15
+  trigger:
+    type: prometheus
+    metadata:
+      serverAddress: http://prometheus-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090
+      metricName: container_cpu
+      query: sum(rate(container_cpu_usage_seconds_total{namespace="kubequest-app", pod=~"kubequest-app-[0-9a-z]+-[0-9a-z]+"}[1m])) * 100
+      threshold: '5'
+
+image:
+  repository: romainhirigoyen997/kubequest-app
+  tag: "v1.0"
+  pullPolicy: IfNotPresent
+
+app:
+  key: "CHANGE_ME_LARAVEL_APP_KEY"
+
+database:
+  enabled: true
+  connection: "mysql"
+  port: "3306"
+  name: "app_database"
+  user: "app_user"
+  password: "CHANGE_ME_DB_PASSWORD"
+  rootPassword: "CHANGE_ME_DB_ROOT_PASSWORD"
+
+ingress:
+  enabled: true
+  className: "traefik"
+  host: "kubequesttls7.duckdns.org"
+
+mysql:
+  image:
+    repository: mysql
+    tag: "8.0"
+    pullPolicy: IfNotPresent
+  replicaCount: 1
+  resources:
+    requests:
+      memory: "256Mi"
+      cpu: "100m"
+    limits:
+      memory: "512Mi"
+      cpu: "200m"
+
+web:
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "100m"
+    limits:
+      memory: "256Mi"
+      cpu: "200m"

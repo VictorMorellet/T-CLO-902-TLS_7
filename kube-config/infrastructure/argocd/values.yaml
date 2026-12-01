@@ -1,0 +1,29 @@
+configs:
+  params:
+    server.insecure: "true"
+  cm:
+    url: https://argocd.kubequesttls7.duckdns.org
+    oidc.tls.insecure.skip.verify: "false"
+    oidc.config: |
+      name: Keycloak
+      issuer: https://keycloak.kubequesttls7.duckdns.org/realms/kubernetes
+      clientID: argocd
+      clientSecret: CHANGE_ME_ARGOCD_CLIENT_SECRET
+      requestedScopes: ["openid", "profile", "email"]
+  rbac:
+    policy.default: role:readonly
+    policy.csv: |
+      g, admin, role:admin
+    scopes: "[groups]"
+server:
+  extraArgs:
+    - --insecure
+  service:    
+    type: NodePort
+    nodePort: 31500
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    hostname: argocd.kubequesttls7.duckdns.org
+    path: /
+    pathType: Prefix

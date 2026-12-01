@@ -1,0 +1,14 @@
+apiVersion: longhorn.io/v1beta2
+kind: RecurringJob
+metadata:
+  name: daily-backup-18h
+  namespace: longhorn-system
+spec:
+  name: daily-backup-18h
+  # 16h UTC = 18h Paris (CEST UTC+2)
+  cron: "0 16 * * *"
+  task: backup
+  groups:
+    - default
+  retain: 7
+  concurrency: 2

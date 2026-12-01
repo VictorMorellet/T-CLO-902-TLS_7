@@ -1,0 +1,314 @@
+---
+- name: Phase 1 - Preparation des noeuds
+  hosts: master, workers
+  become: yes
+  tasks:
+    - name: 1. Desactiver le swap
+      command: swapoff -a
+
+    - name: 2. Retirer le swap du fstab
+      replace:
+        path: /etc/fstab
+        regexp: '^([^#].*?\sswap\s+sw\s+.*)$'
+        replace: '# \1'
+
+    - name: 3. Charger les modules reseau
+      modprobe:
+        name: "{{ item }}"
+        state: present
+      loop:
+        - overlay
+        - br_netfilter
+
+    - name: 4. Configurer le routage reseau
+      sysctl:
+        name: "{{ item.name }}"
+        value: "{{ item.value }}"
+        state: present
+      loop:
+        - { name: 'net.bridge.bridge-nf-call-iptables', value: '1' }
+        - { name: 'net.ipv4.ip_forward', value: '1' }
+
+    - name: 5. Installer Containerd
+      dnf: 
+        name: containerd 
+        state: present
+
+    - name: 6. Generer la config Containerd
+      shell: containerd config default > /etc/containerd/config.toml
+      
+    - name: 6.1 Forcer SystemdCgroup pour Containerd
+      replace:
+        path: /etc/containerd/config.toml
+        regexp: 'SystemdCgroup = false'
+        replace: 'SystemdCgroup = true'
+
+    - name: 6.2 Activer et redemarrer Containerd
+      systemd: 
+        name: containerd 
+        enabled: yes 
+        state: restarted
+
+    - name: 7. Ajouter le depot Kubernetes
+      yum_repository:
+        name: kubernetes
+        description: Kubernetes
+        baseurl: https://pkgs.k8s.io/core:/stable:/v1.29/rpm/
+        enabled: yes
+        gpgcheck: yes
+        gpgkey: https://pkgs.k8s.io/core:/stable:/v1.29/rpm/repodata/repomd.xml.key
+        
+    - name: 7.1 Installer les paquets Kubernetes
+      dnf: 
+        name:
+          - kubelet
+          - kubeadm
+          - kubectl
+        state: present 
+        disable_excludes: kubernetes
+        
+    - name: 7.2 Activer le service Kubelet
+      systemd:
+        name: kubelet
+        enabled: yes
+
+    - name: 8L. Installer les dependances Longhorn (iSCSI, NFS, cryptsetup)
+      dnf:
+        name:
+          - iscsi-initiator-utils
+          - nfs-utils
+          - cryptsetup
+          - util-linux
+        state: present
+
+    - name: 8L.1 Activer et demarrer le service iSCSI
+      systemd:
+        name: iscsid
+        enabled: yes
+        state: started
+
+- name: Phase 2 - Configuration du Master
+  hosts: master
+  become: yes
+  tasks:
+    - name: 8. Initialiser le cluster K8s
+      command: kubeadm init --pod-network-cidr=192.168.0.0/16 --apiserver-cert-extra-sans="api-kubequesttls7.duckdns.org"
+      args:
+        creates: /etc/kubernetes/admin.conf
+
+    - name: 9. Preparer le dossier de configuration
+      file:
+        path: /home/ec2-user/.kube
+        state: directory
+        owner: ec2-user
+        group: ec2-user
+
+    - name: 9.1 Copier le Kubeconfig
+      copy:
+        src: /etc/kubernetes/admin.conf
+        dest: /home/ec2-user/.kube/config
+        remote_src: yes
+        owner: ec2-user
+        group: ec2-user
+    
+    - name: 9.2 Ajouter la configuration OIDC
+      blockinfile:
+        path: /etc/kubernetes/manifests/kube-apiserver.yaml
+        marker: "# {mark} OIDC CONFIG"
+        insertafter: "^\\s*- kube-apiserver.*$"
+        block: |
+          {{ '    ' }}- "--oidc-issuer-url=https://keycloak.kubequesttls7.duckdns.org/realms/kubernetes"
+          {{ '    ' }}- "--oidc-client-id=kubernetes-cluster"
+          {{ '    ' }}- "--oidc-username-claim=preferred_username"
+          {{ '    ' }}- "--oidc-username-prefix=oidc:"
+          {{ '    ' }}- "--oidc-groups-claim=groups"
+          {{ '    ' }}- "--oidc-groups-prefix=oidc:"
+
+    - name: 10. Attendre que l API K8s soit prete
+      pause:
+        seconds: 45
+
+    - name: 10.1 Installer Helm sur le Master
+      shell: |
+        curl -fsSL -o get_helm.sh https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3
+        chmod 700 get_helm.sh
+        ./get_helm.sh
+      args:
+        creates: /usr/local/bin/helm
+        
+    - name: 10.2 Installer k9s (Interface d'administration K8s)
+      shell: |
+        curl -sSLo k9s.tar.gz https://github.com/derailed/k9s/releases/latest/download/k9s_Linux_amd64.tar.gz
+        tar -xzf k9s.tar.gz k9s
+        mv k9s /usr/local/bin/
+        rm -f k9s.tar.gz
+      args:
+        creates: /usr/local/bin/k9s
+
+    - name: 11. Installer Tigera Operator (Calico)
+      become_user: ec2-user
+      environment:
+        KUBECONFIG: /home/ec2-user/.kube/config
+      command: kubectl apply --server-side --force-conflicts -f https://raw.githubusercontent.com/projectcalico/calico/v3.28.0/manifests/tigera-operator.yaml
+
+    - name: 11.1 Preparer la config Calico VXLAN et MTU
+      become_user: ec2-user
+      copy:
+        dest: /home/ec2-user/calico-custom.yaml
+        content: |
+          apiVersion: operator.tigera.io/v1
+          kind: Installation
+          metadata:
+            name: default
+          spec:
+            calicoNetwork:
+              bgp: Disabled
+              mtu: 1440
+              ipPools:
+              - cidr: 192.168.0.0/16
+                encapsulation: VXLAN
+                natOutgoing: Enabled
+                nodeSelector: all()
+
+    - name: 11.2 Appliquer la config Calico
+      become_user: ec2-user
+      environment:
+        KUBECONFIG: /home/ec2-user/.kube/config
+      command: kubectl apply -f /home/ec2-user/calico-custom.yaml
+
+    - name: 12. Recuperer le jeton pour les Workers
+      command: kubeadm token create --print-join-command
+      register: join_command_raw
+
+    - name: 12.1 Sauvegarder la commande en memoire
+      set_fact:
+        join_command: "{{ join_command_raw.stdout }}"
+
+- name: Phase 3 - Ajout des Workers
+  hosts: workers
+  become: yes
+  tasks:
+    - name: 15. Joindre le cluster
+      command: "{{ hostvars['master-node']['join_command'] }}"
+      args:
+        creates: /etc/kubernetes/kubelet.conf
+
+- name: Phase 4 - Installation des Applications
+  hosts: master
+  become: yes
+  tasks:
+    - name: 13. Creer le namespace ArgoCD
+      become_user: ec2-user
+      environment:
+        KUBECONFIG: /home/ec2-user/.kube/config
+      shell: kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
+
+    # --- INSTALLATION ARGOCD VIA HELM ---
+    #- name: 13.0 Autoriser le Master a executer des Pods (Untaint)
+    #  become_user: ec2-user
+    #  environment:
+    #    KUBECONFIG: /home/ec2-user/.kube/config
+    #  command: kubectl taint nodes --all node-role.kubernetes.io/control-plane-
+    #  # On ignore l'erreur si le taint a déjà été retiré lors d'un test précédent
+    #  ignore_errors: yes
+    - name: 13.1 Ajouter le repo Helm ArgoCD
+      become_user: ec2-user
+      shell: helm repo add argo https://argoproj.github.io/argo-helm && helm repo update
+
+    - name: 13.2 Copier le values.yaml d'ArgoCD depuis le repo
+      copy:
+        src: "{{ playbook_dir }}/../kube-config/infrastructure/argocd/values.yaml"
+        dest: /home/ec2-user/argocd-values.yaml
+        owner: ec2-user
+        group: ec2-user
+
+    - name: 13.3 Installer ArgoCD avec Helm
+      become_user: ec2-user
+      environment:
+        KUBECONFIG: /home/ec2-user/.kube/config
+      shell: |
+        helm upgrade --install argocd argo/argo-cd \
+          --namespace argocd \
+          -f /home/ec2-user/argocd-values.yaml
+
+    - name: 13.4 Configurer l'accès au Repo Privé (GitOps Automatisé)
+      become_user: ec2-user
+      environment:
+        KUBECONFIG: /home/ec2-user/.kube/config
+      no_log: true
+      shell: |
+        kubectl create secret generic epitech-repo-auth \
+          --namespace argocd \
+          --from-literal=type=git \
+          --from-literal=url=https://github.com/EpitechMscProPromo2026/T-CLO-902-TLS_7.git \
+          --from-literal=password={{ github_token }} \
+          --from-literal=username={{ github_user | default('git') }} \
+          --dry-run=client -o yaml | kubectl apply -f -
+        kubectl label secret epitech-repo-auth argocd.argoproj.io/secret-type=repository -n argocd --overwrite
+
+    # --- INSTALLATION TRAEFIK VIA HELM ---
+    - name: 13.5 Ajouter le repo Helm Traefik
+      become_user: ec2-user
+      shell: helm repo add traefik https://traefik.github.io/charts && helm repo update
+
+    - name: 13.6 Copier le values.yaml de Traefik depuis le repo
+      copy:
+        src: "{{ playbook_dir }}/../kube-config/infrastructure/traefik/values.yaml"
+        dest: /home/ec2-user/traefik-values.yaml
+        owner: ec2-user
+        group: ec2-user
+
+    - name: 13.7 Installer Traefik avec Helm
+      become_user: ec2-user
+      environment:
+        KUBECONFIG: /home/ec2-user/.kube/config
+      shell: |
+        helm upgrade --install traefik traefik/traefik \
+          --namespace traefik --create-namespace \
+          -f /home/ec2-user/traefik-values.yaml
+
+    # --- DEPLOIEMENT GITOPS ---
+    - name: 13.8 Attendre l API ArgoCD
+      pause:
+        seconds: 15
+
+    - name: 13.9 Copier les manifestes ArgoCD
+      copy:
+        src: "{{ playbook_dir }}/../kube-config/infrastructure/argocd/{{ item }}"
+        dest: "/home/ec2-user/{{ item }}"
+        owner: ec2-user
+        group: ec2-user
+      loop:
+        - master-app.yaml
+
+    - name: 14. Deployer les applications racines
+      become_user: ec2-user
+      environment:
+        KUBECONFIG: /home/ec2-user/.kube/config
+      command: kubectl apply -f {{ item }}
+      loop:
+        - /home/ec2-user/master-app.yaml
+
+
+- name: Phase 5 - Finalisation du cluster
+  hosts: master
+  become: yes
+  tasks:
+    - name: 16. Attendre que les noeuds soient prets
+      become_user: ec2-user
+      environment:
+        KUBECONFIG: /home/ec2-user/.kube/config
+      command: kubectl wait --for=condition=Ready node --all --timeout=120s
+
+    - name: 17. Appliquer le label role=monitoring
+      become_user: ec2-user
+      environment:
+        KUBECONFIG: /home/ec2-user/.kube/config
+      shell: |
+        NODE_IP="10.0.7.120"
+        NODE_NAME="$(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .status.addresses[?(@.type=="InternalIP")]}{.address}{end}{"\n"}{end}' | awk -F '\t' -v node_ip="$NODE_IP" '$2 == node_ip {print $1; exit}')"
+        if [ -z "$NODE_NAME" ]; then
+          echo "Failed to resolve node with InternalIP $NODE_IP" >&2
+          exit 1
+        fi
+        kubectl label node "$NODE_NAME" role=monitoring --overwrite

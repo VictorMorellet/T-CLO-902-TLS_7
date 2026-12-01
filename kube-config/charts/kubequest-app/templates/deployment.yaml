@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "kubequest-app.fullname" . }}
+  labels:
+    {{- include "kubequest-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+spec:
+  {{- if not .Values.keda.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "kubequest-app.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: web
+  template:
+    metadata:
+      labels:
+        {{- include "kubequest-app.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: web
+      annotations:
+        reloader.stakater.com/auto: "true"
+    spec:
+      {{- if .Values.database.enabled }}
+      initContainers:
+      - name: run-migrations
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        command: ["/bin/sh", "-c"]
+        args:
+          - |
+            echo "Attente de la base de données ({{ include "kubequest-app.fullname" . }}-db:3306)..."
+            until php artisan migrate --force; do
+              echo "La migration a échoué ou la DB n'est pas prête... nouvel essai dans 5s"
+              sleep 5
+            done
+            echo "Migrations terminées avec succès !"
+        envFrom:
+        - configMapRef:
+            name: {{ include "kubequest-app.fullname" . }}-config
+        - secretRef:
+            name: {{ include "kubequest-app.fullname" . }}-secret
+      {{- end }}
+      containers:
+      - name: my-app
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        resources:
+          requests:
+            memory: {{ .Values.web.resources.requests.memory | quote }}
+            cpu: {{ .Values.web.resources.requests.cpu | quote }}
+          limits:
+            memory: {{ .Values.web.resources.limits.memory | quote }}
+            cpu: {{ .Values.web.resources.limits.cpu | quote }}
+        ports:
+        - containerPort: 80
+        envFrom:
+        - configMapRef:
+            name: {{ include "kubequest-app.fullname" . }}-config
+        - secretRef:
+            name: {{ include "kubequest-app.fullname" . }}-secret
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kubequest-app.fullname" . }}
+  labels:
+    {{- include "kubequest-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+spec:
+  type: NodePort             
+  selector:
+    {{- include "kubequest-app.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+  ports:
+    - protocol: TCP
+      port: 80               
+      targetPort: 80         

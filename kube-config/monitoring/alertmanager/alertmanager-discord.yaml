@@ -1,0 +1,46 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: discord-webhook-secret
+  namespace: monitoring
+type: Opaque
+stringData:
+  url: "https://discord.com/api/webhooks/YOUR_WEBHOOK_ID/YOUR_WEBHOOK_TOKEN"
+---
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: discord-alerts
+  namespace: monitoring
+  labels:
+    release: prometheus
+spec:
+  route:
+    groupBy: ['alertname', 'job']
+    groupWait: 10s
+    groupInterval: 10s
+    repeatInterval: 1h
+    receiver: discord-webhook
+    matchers:
+      - name: notify_discord
+        value: "true"
+  receivers:
+    - name: discord-webhook
+      discordConfigs:
+        - apiURL:
+            name: discord-webhook-secret
+            key: url
+          sendResolved: true
+          title: '{{ if eq .Status "firing" }}🔥 Firing: {{ else }}✅ Resolved: {{ end }}{{ .CommonLabels.alertname }}'
+          message: |-
+            **Alert Details:**
+            {{ range .Alerts }}
+            • **Cluster:** `{{ .Labels.cluster }}`
+            • **Alert:** `{{ .Labels.alertname }}`
+            • **Severity:** `{{ .Labels.severity }}`
+            • **Summary:** {{ .Annotations.summary }}
+            • **Description:** {{ .Annotations.description }}
+            {{ if .Labels.pod }}• **Pod:** `{{ .Labels.pod }}`{{ end }}
+            {{ if .Labels.namespace }}• **Namespace:** `{{ .Labels.namespace }}`{{ end }}
+            {{ if .Labels.node }}• **Node:** `{{ .Labels.node }}`{{ end }}
+            {{ end }}

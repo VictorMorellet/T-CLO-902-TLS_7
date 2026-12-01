@@ -1,0 +1,128 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-realm-import
+  namespace: keycloak
+data:
+  kubernetes-realm.json: |
+    {
+      "realm": "kubernetes",
+      "enabled": true,
+      "groups": [
+        {
+          "name": "admin"
+        },
+        {
+          "name": "developer"
+        }
+      ],
+      "users": [
+        {
+          "username": "k8s-admin",
+          "enabled": true,
+          "emailVerified": true,
+          "groups": [
+            "admin"
+          ],
+          "credentials": [
+            {
+              "type": "password",
+              "value": "CHANGE_ME_ADMIN_PASSWORD",
+              "temporary": true
+            }
+          ]
+        },
+        {
+          "username": "k8s-developer",
+          "enabled": true,
+          "emailVerified": true,
+          "groups": [
+            "developer"
+          ],
+          "credentials": [
+            {
+              "type": "password",
+              "value": "CHANGE_ME_DEVELOPER_PASSWORD",
+              "temporary": true
+            }
+          ]
+        }
+      ],
+      "clients": [
+        {
+          "clientId": "kubernetes-cluster",
+          "enabled": true,
+          "publicClient": true,
+          "standardFlowEnabled": true,
+          "redirectUris": [
+            "http://localhost:8000/*",
+            "http://localhost:18000/*"
+          ],
+          "protocolMappers": [
+            {
+              "name": "groups",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-group-membership-mapper",
+              "consentRequired": false,
+              "config": {
+                "full.path": "false",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "claim.name": "groups"
+              }
+            }
+          ]
+        },
+        {
+          "clientId": "argocd",
+          "enabled": true,
+          "publicClient": false,
+          "secret": "CHANGE_ME_ARGOCD_CLIENT_SECRET",
+          "standardFlowEnabled": true,
+          "redirectUris": [
+            "https://argocd.kubequesttls7.duckdns.org/auth/callback"
+          ],
+          "protocolMappers": [
+            {
+              "name": "groups",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-group-membership-mapper",
+              "consentRequired": false,
+              "config": {
+                "full.path": "false",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "claim.name": "groups",
+                "userinfo.token.claim": "true"
+              }
+            }
+          ]
+        },
+        {
+          "clientId": "grafana",
+          "enabled": true,
+          "publicClient": false,
+          "secret": "CHANGE_ME_GRAFANA_CLIENT_SECRET",
+          "standardFlowEnabled": true,
+          "directAccessGrantsEnabled": false,
+          "redirectUris": [
+            "https://grafana.kubequesttls7.duckdns.org/login/generic_oauth"
+          ],
+          "protocolMappers": [
+            {
+              "name": "groups",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-group-membership-mapper",
+              "consentRequired": false,
+              "config": {
+                "full.path": "false",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true",
+                "claim.name": "groups"
+              }
+            }
+          ]
+        }
+      ]
+    }

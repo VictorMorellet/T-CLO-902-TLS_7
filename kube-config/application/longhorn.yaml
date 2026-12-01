@@ -1,0 +1,37 @@
+# apiVersion: argoproj.io/v1alpha1
+# kind: Application
+# metadata:
+#   name: longhorn
+#   namespace: argocd
+# spec:
+#   project: default
+#   source:
+#     repoURL: https://charts.longhorn.io
+#     chart: longhorn
+#     targetRevision: 1.7.2
+#     helm:
+#       values: |
+#         defaultSettings:
+#           defaultReplicaCount: 2
+#           backupTarget: s3://kubequest-tls7-backups-mg@eu-north-1/
+#           backupTargetCredentialSecret: aws-backup-credentials
+#         persistence:
+#           defaultClassIsDefault: true
+#           defaultClassReplicaCount: 2
+#         preUpgradeChecker:
+#           jobEnabled: false
+#         metrics:
+#           serviceMonitor:
+#             enabled: true
+#             additionalLabels:
+#               release: prometheus
+#         ingress:
+#           enabled: true
+#           ingressClassName: traefik
+#           host: longhorn.kubequesttls7.duckdns.org
+#   destination:
+#     server: https://kubernetes.default.svc
+#     namespace: longhorn-system
+#   syncPolicy:
+#     syncOptions:
+#     - CreateNamespace=true

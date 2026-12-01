@@ -1,0 +1,55 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: kubequest-alert-rules
+  namespace: monitoring
+  labels:
+    role: alert-rules
+    release: prometheus
+spec:
+  groups:
+    - name: kubequest-infrastructure-alerts
+      rules:
+        # --- ALERT 1: LONGHORN STORAGE > 90% ---
+        - alert: LonghornVolumeAlmostFull
+          expr: (longhorn_volume_actual_size_bytes / longhorn_volume_capacity_bytes) * 100 > 90
+          for: 5m
+          labels:
+            severity: critical
+            notify_discord: "true"
+          annotations:
+            summary: "Longhorn volume is almost full on node {{ $labels.node }}"
+            description: "Volume usage is above 90% for more than 5 minutes."
+
+        # --- ALERT 2: TEST ALERT (APP DOWN) ---
+        - alert: ApplicationDownTest
+          expr: kube_deployment_status_replicas_available == 0
+          for: 1m
+          labels:
+            severity: critical
+            notify_discord: "true"
+          annotations:
+            summary: "Application Down: {{ $labels.deployment }}"
+            description: "Le déploiement {{ $labels.deployment }} n'a plus aucun pod disponible !s"
+
+        # --- ALERT 3: KEDA SCALE UP ---
+        - alert: KedaScaledUp
+          expr: kube_deployment_spec_replicas{deployment="kubequest-app"} > 1
+          for: 0m
+          labels:
+            severity: info
+            notify_discord: "true"
+          annotations:
+            summary: "KEDA Scaled Up Kubequest App"
+            description: "Le nombre de replicas pour kubequest-app a augmenté. KEDA vient de créer de nouveaux pods pour absorber la charge."
+
+        # --- ALERT 4: AI TRAINING FINISHED ---
+        - alert: AITrainingFinished
+          expr: kube_job_status_succeeded{namespace="ia-apps"} > 0
+          for: 0m
+          labels:
+            severity: info
+            notify_discord: "true"
+          annotations:
+            summary: "AI Training Job Finished: {{ $labels.job_name }}"
+            description: "Le Job d'entraînement de l'IA {{ $labels.job_name }} vient de se terminer avec succès ! Les nouveaux modèles sont prêts."

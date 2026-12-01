@@ -1,0 +1,39 @@
+{{- if .Values.database.enabled -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "kubequest-app.fullname" . }}-migration
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  template:
+    metadata:
+      labels:
+        {{- include "kubequest-app.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: migration
+    spec:
+      containers:
+      - name: migrate
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        command: ["php", "artisan", "migrate", "--force"]
+        env:
+        - name: DB_CONNECTION
+          value: {{ .Values.database.connection | quote }}
+        - name: DB_HOST
+          value: "{{ include "kubequest-app.fullname" . }}-db"
+        - name: DB_PORT
+          value: {{ .Values.database.port | quote }}
+        - name: DB_DATABASE
+          value: {{ .Values.database.name | quote }}
+        - name: DB_USERNAME 
+          value: {{ .Values.database.user | quote }}
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "kubequest-app.fullname" . }}-secret
+              key: DB_PASSWORD
+      restartPolicy: Never
+  backoffLimit: 1
+{{- end -}}

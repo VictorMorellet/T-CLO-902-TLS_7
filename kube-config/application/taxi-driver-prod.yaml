@@ -1,0 +1,23 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: taxi-driver-prod
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/EpitechMscProPromo2026/T-CLO-902-TLS_7.git
+    targetRevision: dev
+    path: kube-config/charts/taxi-driver
+    helm:
+      valueFiles:
+        - values-prod.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ia-apps-prod
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

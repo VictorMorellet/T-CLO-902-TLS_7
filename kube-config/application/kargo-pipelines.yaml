@@ -1,0 +1,21 @@
+# apiVersion: argoproj.io/v1alpha1
+# kind: Application
+# metadata:
+#   name: kargo-pipelines
+#   namespace: argocd
+# spec:
+#   project: default
+#   source:
+#     repoURL: https://github.com/EpitechMscProPromo2026/T-CLO-902-TLS_7.git
+#     targetRevision: dev
+#     path: kube-config/infrastructure/kargo-pipelines
+#   destination:
+#     server: https://kubernetes.default.svc
+#     namespace: kargo
+#   syncPolicy:
+#     automated:
+#       prune: true
+#       selfHeal: true
+#     syncOptions:
+#       - CreateNamespace=true
+#       - ServerSideApply=true

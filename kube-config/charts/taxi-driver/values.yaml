@@ -1,0 +1,16 @@
+image:
+  repository: ghcr.io/martialgeraud/taxi-driver
+  tag: latest
+
+storage:
+  size: 5Gi
+  storageClass: longhorn
+
+streamlit:
+  port: 8501
+
+ingress:
+  host: taxi.kubequesttls7.duckdns.org
+  className: traefik
+
+maxRuns: "5"

@@ -1,0 +1,30 @@
+{{- if .Values.keda.enabled }}
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "kubequest-app.fullname" . }}
+  labels:
+    {{- include "kubequest-app.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    name: {{ include "kubequest-app.fullname" . }}
+  minReplicaCount: {{ .Values.keda.minReplicaCount }}
+  maxReplicaCount: {{ .Values.keda.maxReplicaCount }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          policies:
+          - type: Pods
+            value: {{ .Values.keda.behavior.scaleDown.value }}
+            periodSeconds: {{ .Values.keda.behavior.scaleDown.periodSeconds }}
+        scaleUp:
+          policies:
+          - type: Pods
+            value: {{ .Values.keda.behavior.scaleUp.value }}
+            periodSeconds: {{ .Values.keda.behavior.scaleUp.periodSeconds }}
+  triggers:
+    - type: {{ .Values.keda.trigger.type }}
+      metadata:
+        {{- toYaml .Values.keda.trigger.metadata | nindent 8 }}
+{{- end }}

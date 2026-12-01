@@ -1,0 +1,17 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: alertmanager-discord
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/EpitechMscProPromo2026/T-CLO-902-TLS_7.git
+    targetRevision: dev
+    path: kube-config/monitoring/alertmanager
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true

@@ -1,0 +1,42 @@
+name: Deploy Kubernetes Infrastructure (Ansible)
+
+# On retire la section "on: push" pour ne garder que le déclenchement manuel
+on:
+  workflow_dispatch:
+
+jobs:
+  run-ansible:
+    name: 🏗️ Configuration des VMs via Ansible
+    runs-on: self-hosted
+
+    steps:
+      - name: 📂 Récupérer le code source
+        uses: actions/checkout@v4
+
+      - name: 🐍 Installer Ansible sur le runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ansible
+
+      - name: 🔑 Configurer l'Agent SSH en mémoire (Sécurité)
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.GATEWAY_SSH_KEY }}
+
+      - name: 🛡️ Enregistrer la Gateway (Éviter le blocage de sécurité)
+        run: |
+          mkdir -p ~/.ssh
+          # On dit à GitHub de faire confiance à l'IP de ta Gateway pour éviter la question (yes/no)
+          ssh-keyscan -H ${{ secrets.GATEWAY_HOST }} >> ~/.ssh/known_hosts
+
+      - name: 🚀 Lancer le Playbook Ansible (Installation K8s)
+        run: |
+          cd ansible
+          
+          echo "1. Injection de l'IP de la Gateway dans l'inventaire..."
+          sed -i "s/GATEWAY_IP_PLACEHOLDER/${{ secrets.GATEWAY_HOST }}/g" inventory.ini
+          
+          echo "2. Lancement du déploiement Kubernetes..."
+          # On ajoute les variables github_token et github_user ici
+          ansible-playbook -i inventory.ini deploy-k8s.yml \
+            -e "github_token=${{ secrets.TOKEN_GITHUB }} github_user=${{ github.actor }}"

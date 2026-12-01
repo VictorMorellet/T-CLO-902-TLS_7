@@ -1,0 +1,43 @@
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8sblockroot
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sBlockRoot
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package k8sblockroot
+
+        violation[{"msg": msg}] {
+          c := input_containers[_]
+          has_root_user_or_group(c)
+          msg := sprintf("Container %v is running as root (runAsUser=0 or runAsGroup=0), which is forbidden by policy.", [c.name])
+        }
+
+        has_root_user_or_group(c) {
+          c.securityContext.runAsUser == 0
+        }
+        has_root_user_or_group(c) {
+          c.securityContext.runAsGroup == 0
+        }
+        has_root_user_or_group(c) {
+          not c.securityContext.runAsUser
+          input.review.object.spec.securityContext.runAsUser == 0
+        }
+        has_root_user_or_group(c) {
+          not c.securityContext.runAsGroup
+          input.review.object.spec.securityContext.runAsGroup == 0
+        }
+
+        input_containers[c] {
+          c := input.review.object.spec.containers[_]
+        }
+        input_containers[c] {
+          c := input.review.object.spec.initContainers[_]
+        }

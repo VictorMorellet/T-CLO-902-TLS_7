@@ -1,0 +1,33 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.*.example
+*.pem
+*.key
+*.crt
+*.p12
+*.kubeconfig
+kubeconfig
+cluster-setup/config
+
+# Kubernetes secret manifests containing real credentials
+kube-config/longhorn-backup/secret.yaml
+
+# Terraform
+.terraform/
+.terraform.lock.hcl
+terraform.tfstate
+terraform.tfstate.*
+*.tfvars
+!terraform.tfvars.example
+*.tfplan
+crash.log
+
+# Ansible
+*.retry
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.swp
+*~

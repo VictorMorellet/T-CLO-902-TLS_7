@@ -1,0 +1,12 @@
+aws_region        = "eu-west-3"
+availability_zone = "eu-west-3a"
+ssh_key_name      = "your-aws-keypair-name"
+allowed_ssh_cidr  = "YOUR_PUBLIC_IP/32"
+
+instance_type_ingress    = "t3.small"
+instance_type_k8s        = "t3.medium"
+instance_type_monitoring = "t3.small"
+
+vpc_cidr            = "10.1.0.0/16"
+public_subnet_cidr  = "10.1.1.0/24"
+private_subnet_cidr = "10.1.21.0/24"

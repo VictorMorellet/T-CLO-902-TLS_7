@@ -1,0 +1,88 @@
+name: Restore VMs etat_0 (état initial)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Tapez RESTORE pour confirmer (irréversible — remet tout à zéro)'
+        required: true
+
+jobs:
+  restore-etat0:
+    runs-on: self-hosted
+    if: github.event.inputs.confirm == 'RESTORE'
+    steps:
+      - name: Install AWS CLI
+        run: |
+          if ! command -v aws &> /dev/null; then
+            echo "AWS CLI non trouvé, installation en cours..."
+            curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
+            unzip -q awscliv2.zip
+            sudo ./aws/install --update
+            rm -rf awscliv2.zip ./aws
+          else
+            echo "AWS CLI est déjà installé."
+          fi
+          aws --version
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_ID_KEY }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Arrêter les 4 VMs
+        run: |
+          # On récupère les IDs dans une variable pour plus de lisibilité
+          IDS="${{ secrets.VM1_INSTANCE_ID }} ${{ secrets.VM2_INSTANCE_ID }} ${{ secrets.VM3_INSTANCE_ID }} ${{ secrets.VM4_INSTANCE_ID }}"
+          aws ec2 stop-instances --instance-ids $IDS
+          aws ec2 wait instance-stopped --instance-ids $IDS
+          echo "VMs arrêtées."
+
+      - name: Créer les volumes depuis les snapshots etat_0
+        id: vols
+        run: |
+          AZ=${{ secrets.AWS_AZ }}
+          # Création et récupération des IDs de volumes
+          VOL1=$(aws ec2 create-volume --snapshot-id ${{ secrets.SNAP_VM1_ETAT0 }} --availability-zone $AZ --volume-type gp3 --query 'VolumeId' --output text)
+          VOL2=$(aws ec2 create-volume --snapshot-id ${{ secrets.SNAP_VM2_ETAT0 }} --availability-zone $AZ --volume-type gp3 --query 'VolumeId' --output text)
+          VOL3=$(aws ec2 create-volume --snapshot-id ${{ secrets.SNAP_VM3_ETAT0 }} --availability-zone $AZ --volume-type gp3 --query 'VolumeId' --output text)
+          VOL4=$(aws ec2 create-volume --snapshot-id ${{ secrets.SNAP_VM4_ETAT0 }} --availability-zone $AZ --volume-type gp3 --query 'VolumeId' --output text)
+
+          echo "vol1=$VOL1" >> $GITHUB_OUTPUT
+          echo "vol2=$VOL2" >> $GITHUB_OUTPUT
+          echo "vol3=$VOL3" >> $GITHUB_OUTPUT
+          echo "vol4=$VOL4" >> $GITHUB_OUTPUT
+
+          aws ec2 wait volume-available --volume-ids $VOL1 $VOL2 $VOL3 $VOL4
+          echo "Volumes prêts : $VOL1 $VOL2 $VOL3 $VOL4"
+
+      - name: Remplacer les disques root
+        run: |
+          swap_volume() {
+            local INSTANCE=$1 NEW_VOL=$2
+            # On cherche le volume actuellement attaché sur /dev/xvda
+            OLD_VOL=$(aws ec2 describe-instances --instance-ids $INSTANCE \
+              --query 'Reservations[0].Instances[0].BlockDeviceMappings[?DeviceName==`/dev/xvda`].Ebs.VolumeId' \
+              --output text)
+            
+            if [ "$OLD_VOL" != "None" ]; then
+              aws ec2 detach-volume --volume-id $OLD_VOL
+              aws ec2 wait volume-available --volume-ids $OLD_VOL
+            fi
+            
+            aws ec2 attach-volume --instance-id $INSTANCE --volume-id $NEW_VOL --device /dev/xvda
+            echo "$INSTANCE : $OLD_VOL → $NEW_VOL"
+          }
+          swap_volume ${{ secrets.VM1_INSTANCE_ID }} ${{ steps.vols.outputs.vol1 }}
+          swap_volume ${{ secrets.VM2_INSTANCE_ID }} ${{ steps.vols.outputs.vol2 }}
+          swap_volume ${{ secrets.VM3_INSTANCE_ID }} ${{ steps.vols.outputs.vol3 }}
+          swap_volume ${{ secrets.VM4_INSTANCE_ID }} ${{ steps.vols.outputs.vol4 }}
+
+      - name: Redémarrer les 4 VMs
+        run: |
+          IDS="${{ secrets.VM1_INSTANCE_ID }} ${{ secrets.VM2_INSTANCE_ID }} ${{ secrets.VM3_INSTANCE_ID }} ${{ secrets.VM4_INSTANCE_ID }}"
+          aws ec2 start-instances --instance-ids $IDS
+          aws ec2 wait instance-running --instance-ids $IDS
+          echo "Restauration etat_0 terminée. VMs démarrées."

@@ -1,0 +1,96 @@
+# apiVersion: kargo.akuity.io/v1alpha1
+# kind: Project
+# metadata:
+#   name: taxi-driver
+# ---
+# apiVersion: kargo.akuity.io/v1alpha1
+# kind: Warehouse
+# metadata:
+#   name: taxi-driver
+#   namespace: taxi-driver
+#   annotations:
+#     argocd.argoproj.io/sync-wave: "1"
+# spec:
+#   subscriptions:
+#     - image:
+#         repoURL: ghcr.io/martialgeraud/taxi-driver
+#         allowRegex: ^sha-[a-f0-9]+$
+#         imageSelectionStrategy: NewestBuild
+#         discoveryLimit: 5
+# ---
+# apiVersion: kargo.akuity.io/v1alpha1
+# kind: Stage
+# metadata:
+#   name: dev
+#   namespace: taxi-driver
+#   annotations:
+#     argocd.argoproj.io/sync-wave: "2"
+# spec:
+#   requestedFreight:
+#     - origin:
+#         kind: Warehouse
+#         name: taxi-driver
+#       sources:
+#         direct: true
+#   promotionTemplate:
+#     spec:
+#       steps:
+#         - uses: git-clone
+#           config:
+#             repoURL: https://github.com/EpitechMscProPromo2026/T-CLO-902-TLS_7.git
+#             checkout:
+#               - branch: dev
+#                 path: ./repo
+#         - uses: yaml-update
+#           config:
+#             path: ./repo/kube-config/charts/taxi-driver/values-dev.yaml
+#             updates:
+#               - key: image.tag
+#                 value: "${{ imageFrom('ghcr.io/martialgeraud/taxi-driver').Tag }}"
+#         - uses: git-commit
+#           config:
+#             path: ./repo
+#             message: Image Update
+#         - uses: git-push
+#           config:
+#             path: ./repo
+#             targetBranch: dev
+# ---
+# apiVersion: kargo.akuity.io/v1alpha1
+# kind: Stage
+# metadata:
+#   name: prod
+#   namespace: taxi-driver
+#   annotations:
+#     argocd.argoproj.io/sync-wave: "2"
+# spec:
+#   requestedFreight:
+#     - origin:
+#         kind: Warehouse
+#         name: taxi-driver
+#       sources:
+#         stages:
+#           - dev
+#   promotionTemplate:
+#     spec:
+#       steps:
+#         - uses: git-clone
+#           config:
+#             repoURL: https://github.com/EpitechMscProPromo2026/T-CLO-902-TLS_7.git
+#             checkout:
+#               - branch: dev
+#                 path: ./repo
+#         - uses: yaml-update
+#           config:
+#             path: ./repo/kube-config/charts/taxi-driver/values-prod.yaml
+#             updates:
+#               - key: image.tag
+#                 value: "${{ imageFrom('ghcr.io/martialgeraud/taxi-driver').Tag }}"
+#         - uses: git-commit
+#           config:
+#             path: ./repo
+#             message: Image Update (Prod Promotion)
+#         - uses: git-push
+#           config:
+#             path: ./repo
+#             targetBranch: dev

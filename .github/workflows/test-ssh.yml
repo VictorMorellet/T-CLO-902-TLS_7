@@ -1,0 +1,30 @@
+name: 🛰️ Test Connectivité Jump Host
+
+on:
+  workflow_dispatch: # Permet de le lancer manuellement pour tester
+
+jobs:
+  check-ssh:
+    runs-on: self-hosted
+    steps:
+      - name: Configurer la clé SSH
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.GATEWAY_SSH_KEY }}
+
+      - name: Autoriser la Gateway (Known Hosts)
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -H ${{ secrets.GATEWAY_HOST }} >> ~/.ssh/known_hosts
+
+      - name: "Test 1 : Accès Gateway Direct"
+        run: |
+          echo "Vérification de l'accès à la Gateway..."
+          ssh -o ConnectTimeout=10 ${{ secrets.GATEWAY_USER }}@${{ secrets.GATEWAY_HOST }} "echo '✅ Connexion Gateway : OK'"
+
+      - name: "🦘 Test 2 : Rebond vers le Master (ProxyJump)"
+        run: |
+          echo "Tentative de saut vers le Master..."
+          ssh -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new \
+              -J ${{ secrets.GATEWAY_USER }}@${{ secrets.GATEWAY_HOST }} \
+              ${{ secrets.GATEWAY_USER }}@10.0.7.74 "echo '✅ Rebond Master : OK'"

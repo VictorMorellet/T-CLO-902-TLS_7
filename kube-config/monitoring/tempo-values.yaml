@@ -1,0 +1,12 @@
+tempo:
+  nodeSelector:
+    role: monitoring
+  persistence:
+    enabled: false # or true if you want to use Longhorn for persistent traces
+
+traces:
+  otlp:
+    grpc:
+      enabled: true
+    http:
+      enabled: true

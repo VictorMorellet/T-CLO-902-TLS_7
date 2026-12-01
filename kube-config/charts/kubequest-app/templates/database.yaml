@@ -1,0 +1,72 @@
+{{- if .Values.database.enabled -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "kubequest-app.fullname" . }}-db
+  labels:
+    {{- include "kubequest-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: db
+spec:
+  replicas: {{ .Values.mysql.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "kubequest-app.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: db
+  template:
+    metadata:
+      labels:
+        {{- include "kubequest-app.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: db
+    spec:
+      containers:
+      - name: mysql
+        image: "{{ .Values.mysql.image.repository }}:{{ .Values.mysql.image.tag }}"
+        imagePullPolicy: {{ .Values.mysql.image.pullPolicy }}
+        args:
+          - "--port=3306"
+          - "--bind-address=0.0.0.0"
+          - "--default-authentication-plugin=mysql_native_password"
+          - "--performance-schema=OFF"
+          - "--innodb-buffer-pool-size=64M"
+          - "--innodb-log-buffer-size=1M"
+          - "--max-connections=10"
+        resources:
+          requests:
+            memory: {{ .Values.mysql.resources.requests.memory | quote }}
+            cpu: {{ .Values.mysql.resources.requests.cpu | quote }}
+          limits:
+            memory: {{ .Values.mysql.resources.limits.memory | quote }}
+            cpu: {{ .Values.mysql.resources.limits.cpu | quote }}
+        env:
+        - name: MYSQL_DATABASE
+          value: {{ .Values.database.name | quote }}
+        - name: MYSQL_USER
+          value: {{ .Values.database.user | quote }}
+        - name: MYSQL_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "kubequest-app.fullname" . }}-secret
+              key: MYSQL_PASSWORD
+        - name: MYSQL_ROOT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "kubequest-app.fullname" . }}-secret
+              key: MYSQL_ROOT_PASSWORD
+        ports:
+        - containerPort: 3306
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kubequest-app.fullname" . }}-db
+  labels:
+    {{- include "kubequest-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: db
+spec:
+  selector:
+    {{- include "kubequest-app.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: db
+  ports:
+    - port: 3306
+      targetPort: 3306
+{{- end -}}

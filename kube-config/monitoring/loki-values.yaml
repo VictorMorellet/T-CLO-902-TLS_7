@@ -1,0 +1,27 @@
+loki:
+  enabled: true
+  isDefault: false # Keep Prometheus as the only default datasource to avoid Grafana startup failures (CrashLoopBackOff if not set to false)
+  nodeSelector:
+    role: monitoring
+  persistence:
+    enabled: false
+
+promtail:
+  enabled: true
+  initContainer:
+    - name: init-inotify
+      image: docker.io/busybox:1.36
+      imagePullPolicy: IfNotPresent
+      command:
+        - sh
+        - -c
+        - sysctl -w fs.inotify.max_user_instances=1024 && sysctl -w fs.inotify.max_user_watches=524288
+      securityContext:
+        privileged: true
+
+# Disable the Loki stack Grafana chart as it's already provided by kube-prometheus-stack.
+grafana:
+  enabled: false
+  sidecar:
+    datasources:
+      enabled: false

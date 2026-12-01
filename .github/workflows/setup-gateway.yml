@@ -1,0 +1,86 @@
+name: 🌐 Configuration Gateway (Nginx & SSL)
+
+on:
+  workflow_dispatch: 
+
+jobs:
+  setup-gateway:
+    runs-on: self-hosted
+    steps:
+      - name: 🚀 Connexion SSH et Configuration
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.GATEWAY_HOST }}
+          username: ${{ secrets.GATEWAY_USER }}
+          key: ${{ secrets.GATEWAY_SSH_KEY }}
+          script: |
+            echo "1. Mise à jour du système..."
+            sudo dnf update -y
+
+            echo "2. Installation de Nginx..."
+            sudo dnf install -y nginx nginx-mod-stream
+
+            echo "3. Création de la configuration Nginx (Reverse Proxy vers le Master)..."
+            # Attention : Le backslash (\) devant les variables \$host est volontaire pour la pipeline !
+            sudo bash -c 'cat <<EOF > /etc/nginx/conf.d/kubequest.conf
+            server {
+                listen 80;
+                server_name kubequesttls7.duckdns.org argocd.kubequesttls7.duckdns.org grafana.kubequesttls7.duckdns.org longhorn.kubequesttls7.duckdns.org keycloak.kubequesttls7.duckdns.org taxi.kubequesttls7.duckdns.org dev-taxi.kubequesttls7.duckdns.org frozenlake.kubequesttls7.duckdns.org kube-ops-view.kubequesttls7.duckdns.org kargo.kubequesttls7.duckdns.org;
+
+                location / {
+                    proxy_pass http://10.0.7.74:30500; 
+                    proxy_http_version 1.1;
+                    proxy_set_header Upgrade \$http_upgrade;
+                    proxy_set_header Connection "upgrade";
+                    proxy_set_header Host \$host;
+                    proxy_set_header X-Real-IP \$remote_addr;
+                    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+                    proxy_set_header X-Forwarded-Proto \$scheme;
+                }
+            }
+            EOF'
+
+            echo "4. Démarrage de Nginx..."
+            sudo systemctl enable nginx
+            sudo systemctl restart nginx
+
+            echo "5. Installation de Certbot (SSL Let's Encrypt)..."
+            sudo dnf install -y certbot python3-certbot-nginx
+
+            echo "6. Génération du certificat HTTPS automatique..."
+            sudo certbot --nginx --expand -d kubequesttls7.duckdns.org -d argocd.kubequesttls7.duckdns.org -d grafana.kubequesttls7.duckdns.org -d longhorn.kubequesttls7.duckdns.org -d keycloak.kubequesttls7.duckdns.org -d taxi.kubequesttls7.duckdns.org -d dev-taxi.kubequesttls7.duckdns.org -d frozenlake.kubequesttls7.duckdns.org -d kube-ops-view.kubequesttls7.duckdns.org -d kargo.kubequesttls7.duckdns.org --non-interactive --agree-tos -m "${{ secrets.CERTBOT_EMAIL }}" --redirect --staging
+
+            echo "7. Décalage du serveur Web HTTPS sur le port interne 8443..."
+            # Certbot a configuré le port 443. On le décale sur 8443 pour libérer le 443.
+            sudo sed -i 's/listen 443 ssl;/listen 8443 ssl;/g' /etc/nginx/conf.d/kubequest.conf
+            sudo sed -i 's/listen \[::\]:443 ssl;/listen [::]:8443 ssl;/g' /etc/nginx/conf.d/kubequest.conf
+
+            echo "8. Ajout du Multiplexeur SNI (Stream) sur le port 443..."
+            # Si le bloc stream existe déjà, on ne le rajoute pas en double.
+            if ! grep -q "stream {" /etc/nginx/nginx.conf; then
+              sudo bash -c 'cat <<EOF >> /etc/nginx/nginx.conf
+
+            stream {
+                map \$ssl_preread_server_name \$backend_name {
+                    api-kubequesttls7.duckdns.org k8s_api;
+                    default web_https;
+                }
+                upstream k8s_api {
+                    server 10.0.7.74:6443;
+                }
+                upstream web_https {
+                    server 127.0.0.1:8443;
+                }
+                server {
+                    listen 443;
+                    proxy_pass \$backend_name;
+                    ssl_preread on;
+                }
+            }
+            EOF'
+            fi
+
+            echo "9. Redémarrage final de Nginx..."
+            sudo systemctl restart nginx
+
+            echo "✅ Configuration de la Gateway terminée !"

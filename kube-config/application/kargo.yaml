@@ -1,0 +1,43 @@
+# apiVersion: argoproj.io/v1alpha1
+# kind: Application
+# metadata:
+#   name: kargo
+#   namespace: argocd
+# spec:
+#   project: default
+#   source:
+#     repoURL: ghcr.io/akuity/kargo-charts
+#     chart: kargo
+#     targetRevision: 1.10.8
+#     helm:
+#       values: |
+#         api:
+#           host: kargo.kubequesttls7.duckdns.org
+#           tls:
+#             enabled: false
+#           adminAccount:
+#             passwordHash: "CHANGE_ME_BCRYPT_PASSWORD_HASH"
+#             tokenSigningKey: "CHANGE_ME_32_CHAR_SIGNING_KEY"
+#           ingress:
+#             enabled: true
+#             ingressClassName: traefik
+#           oidc:
+#             enabled: false
+#             issuerURL: "https://keycloak.kubequesttls7.duckdns.org/realms/kubernetes"
+#             clientID: "kargo"
+#             additionalScopes: []
+#             usernameClaim: email
+#             admins:
+#               claims:
+#                 groups:
+#                   - admin
+#   destination:
+#     server: https://kubernetes.default.svc
+#     namespace: kargo
+#   syncPolicy:
+#     automated:
+#       prune: true
+#       selfHeal: true
+#     syncOptions:
+#       - CreateNamespace=true
+#       - ServerSideApply=true
